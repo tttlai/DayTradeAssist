@@ -385,10 +385,13 @@ def format_news_eval(results, market, label: str, so_far: str) -> str:
 
 
 def format_movers(rows, label: str, had_report: bool) -> str:
-    """The day's biggest gainers and losers, marked with whether the news
-    report named them and when their news appeared."""
-    when = {"before report": "news out before the report", "before open": "news after the report, before the open",
-            "during day": "news during the day", "unclear": "timing unclear", "no news": ""}
+    """The day's biggest gainers and losers: why each moved, whether the news
+    report named it, and if not, why it was missed."""
+    why_missed = {
+        "skipped": "it read this news but didn't pick it", "not collected": "the news wasn't in its sources",
+        "after report": "news came after the report", "during day": "news came during the day",
+        "no news": "no news found", "unclear": "can't tell when the news came",
+    }
     lines = [f"*Big movers — {_plain(label)}*"]
     for title, picked in (("Gainers", [r for r in rows if r["day"] > 0]), ("Losers", [r for r in rows if r["day"] < 0])):
         if not picked:
@@ -397,31 +400,27 @@ def format_movers(rows, label: str, had_report: bool) -> str:
         for r in picked:
             mark = "✅" if r["right_way"] else ("❌" if r["right_way"] is False else ("🔸" if r["named"] else "▫️"))
             line = f"{mark} {_plain(r['symbol'])} {r['day'] * 100:+.1f}% (opened {r['gap'] * 100:+.1f}%)"
-            detail = _plain(r["reason"])[:110]
-            note = when.get(r["timing"], "")
-            if note:
-                note += f", {r['released']} IST" if r["released"] else ""
-                detail += f" [{note}]"
-            if detail:
-                line += f": {detail}"
+            if r["reason"] and r["timing"] != "no news":
+                line += f": {_plain(r['reason'])[:100]}"
+            released = f", {r['released']} IST" if r["released"] and r["timing"] not in (None, "no news", "unclear") else ""
+            if r.get("miss") in why_missed:
+                line += f" [missed: {why_missed[r['miss']]}{released}]"
+            elif released:
+                line += f" [news {r['released']} IST]"
             if len("\n".join(lines + [line])) > 3300:
                 break
             lines.append(line)
     named = [r for r in rows if r["named"]]
-    missed = [r for r in rows if not r["named"]]
     lines.append("")
     if had_report:
         lines.append(f"The report named {len(named)} of these {len(rows)} ({sum(1 for r in named if r['right_way'])} the right way).")
     else:
         lines.append(f"No report was saved for this session, so none of these {len(rows)} was named.")
-    explained = [r for r in missed if r["timing"]]
-    if explained:
-        count = lambda key: sum(1 for r in explained if r["timing"] == key)
-        lines.append(
-            f"Of the {len(explained)} not named: {count('before report')} had news out before the report went out (it could have "
-            f"caught them), {count('before open')} between the report and the open, {count('during day')} during the day, "
-            f"{count('no news')} no news found, {count('unclear')} unclear."
-        )
+    counts = [(text, sum(1 for r in rows if r.get("miss") == key)) for key, text in why_missed.items()]
+    if any(n for _, n in counts):
+        lines.append("Why the others were missed: " + "; ".join(f"{n} {text}" for text, n in counts if n) + ".")
+    if any(r.get("miss") == "skipped" for r in rows):
+        lines.append("The next report will be shown the skipped ones as examples.")
     lines += ["", "_✅ named, right way · ❌ named, wrong way · 🔸 named as mixed · ▫️ not named. Traded Rs 10 crore+ that day. "
                   "Reasons are an AI reading of headlines and may be wrong._"]
     return "\n".join(lines)

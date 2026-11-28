@@ -1227,12 +1227,18 @@ def build_news_report(session) -> str:
     if not headlines:
         raise RuntimeError("no headlines could be fetched")
     since_label, label = since.strftime("%d %b %H:%M"), session.strftime("%a %d %b")
-    events = news.analyze(headlines, window=f"These were released since {since_label} IST, for the {label} NSE session.")
+    window = f"These were released since {since_label} IST, for the {label} NSE session."
+    notes = news.lessons(store.read_records("news_movers.jsonl"), store.read_records("news_results.jsonl"))
+    events = news.analyze(headlines, window=f"{window}\n\n{notes}" if notes else window)
     market = news.market_snapshot()
     verified = news.verify(events, market)
     sent_at = timeutil.now_ist().strftime("%Y-%m-%dT%H:%M")
     for record in news.pick_records(verified, session.isoformat(), sent_at):
         store.append_record("news_picks.jsonl", record, key=("session", "symbol", "sent_at"))
+    # what this report read, so a later miss can be traced to selection or sources
+    store.append_record("news_headlines.jsonl", {
+        "session": session.isoformat(), "sent_at": sent_at, "titles": [h["title"] for h in headlines],
+    })
     return report.format_news_report(
         verified, headlines, label, since_label=since_label,
         session_label="the last NSE session" if market else None,
@@ -1292,10 +1298,18 @@ def run_movers_check(today, history, picks):
             explanations = news.explain_movers(movers, headlines)
         except Exception as e:
             print(f"[news] explaining movers failed: {e.__class__.__name__}: {e}")
-    rows = news.assess_movers(movers, headlines, explanations, picks, key)
+    sent = [
+        r for r in store.read_records("news_headlines.jsonl")
+        if r.get("session") == key and r.get("sent_at", "") < f"{key}T09:15"
+    ]
+    rows = news.assess_movers(
+        movers, headlines, explanations, picks, key,
+        report_titles=[t for r in sent for t in r["titles"]] if sent else None,
+        report_at=max((r["sent_at"] for r in sent), default=None),
+    )
     for r in rows:
         store.append_record("news_movers.jsonl", r, key=("session", "symbol"))
-    notify.send_message(report.format_movers(rows, today.strftime("%a %d %b"), had_report=bool(picks)))
+    notify.send_message(report.format_movers(rows, today.strftime("%a %d %b"), had_report=bool(sent or picks)))
 
 
 def run_news_eval() -> bool:

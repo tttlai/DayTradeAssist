@@ -293,8 +293,12 @@ drops back, one that opens well below bounces. So:
   out), marked with whether the report named them and the right way. With
   `NEWS_EVAL_AI` (default on) a news search per mover and one Claude call say
   why each moved, and the headline's own timestamp shows whether that news was
-  out before the report (a miss it could have caught), before the open, or only
-  during the day. Saved to `news_movers.jsonl`.
+  out before the report, before the open, or only during the day. Each miss
+  says why: the report read the news and didn't pick it, the news wasn't in its
+  sources (its headlines are saved to check this), it came after the report or
+  during the day, or none was found. The next report is shown the last five
+  sessions' skipped stories and wrong-way calls as examples (whether that helps
+  is untested; `/newseval` is how to tell). Saved to `news_movers.jsonl`.
 - **From 09:15:30, "Gap Alert".** A live stream reads every stock's open. A gap
   UP of 2-5% is a **SHORT** alert, a gap DOWN of 2-5% a **BUY** alert, at most
   3 alerts a day, the most liquid first. Each shows the open, the current
