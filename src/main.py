@@ -1286,7 +1286,13 @@ def run_news_eval() -> bool:
         today = timeutil.now_ist().date()
         key = today.isoformat()
         picks = news.latest_picks(store.read_records("news_picks.jsonl"), key)
-        if picks:
+        if not picks:  # say so: silence looks like a broken check
+            notify.send_message(
+                f"*News Watch check — {today.strftime('%a %d %b')}*\n\nNothing to check: no report naming stocks for "
+                "today was saved before 09:15. The report goes out at 23:45 the evening before; /news sent before "
+                "09:00 also counts."
+            )
+        else:
             try:
                 if nse_data.fetch_bhavcopy_for_date(today) is None:
                     return False  # today's file isn't out yet
@@ -1312,13 +1318,23 @@ def run_news_eval() -> bool:
 def news_eval_text() -> str:
     """Answer to /newseval: the running record of the news report's calls."""
     results = store.read_records("news_results.jsonl")
+    records = store.read_records("news_picks.jsonl")
+    checked = {r.get("session") for r in results}
+    waiting = []
+    for session in sorted({r["session"] for r in records} - checked)[-3:]:
+        symbols = [p["symbol"] for p in news.latest_picks(records, session)]
+        if symbols:
+            waiting.append(f"Saved, not checked yet, for {session}: {', '.join(symbols)}")
     if not results:
-        return "No news report calls have been checked yet. The first check comes after 16:40 on the day of a report."
+        first = "No news report calls have been checked yet. The check comes after 16:40 on the day of the session."
+        return report._plain("\n".join([first, ""] + (waiting or ["Nothing is saved for checking either."])))
     lines = ["News Watch record", "", news.record_line(results) or "No scored call yet."]
     for strength in ("high", "medium", "low"):
         line = news.record_line([r for r in results if r.get("strength") == strength])
         if line:
             lines.append(f"{strength.title()} impact: {line}")
+    if waiting:
+        lines += [""] + waiting
     return report._plain("\n".join(lines))
 
 
@@ -1748,7 +1764,7 @@ def run_auto():
         and NEWS_EVAL_START <= t <= NEWS_EVAL_END
         and not state.get("news_eval_done")
         and (_news["next_eval"] is None or now >= _news["next_eval"])
-        and news.latest_picks(store.read_records("news_picks.jsonl"), now.date().isoformat())
+        and (config.ANTHROPIC_API_KEY or news.latest_picks(store.read_records("news_picks.jsonl"), now.date().isoformat()))
     ):
         _news["next_eval"] = now + timedelta(seconds=PENNY_EVENING_RETRY_SECONDS)
         print(f"[auto] {t} IST - checking today's news report stocks")
