@@ -287,7 +287,14 @@ drops back, one that opens well below bounces. So:
   comparison. Only calls sent before that day's 09:15 count; the latest one per
   stock wins. "Mixed" calls aren't scored. Saved to `news_picks.jsonl` and
   `news_results.jsonl`; `/newseval` shows the running record, split by the
-  impact the report assigned. No AI call is used for the check.
+  impact the report assigned. No AI call is used for that part.
+  A second message, **Big movers**, lists the day's 8 biggest gainers and
+  losers (shares that traded Rs 10 crore or more, from NSE's file; ETFs left
+  out), marked with whether the report named them and the right way. With
+  `NEWS_EVAL_AI` (default on) a news search per mover and one Claude call say
+  why each moved, and the headline's own timestamp shows whether that news was
+  out before the report (a miss it could have caught), before the open, or only
+  during the day. Saved to `news_movers.jsonl`.
 - **From 09:15:30, "Gap Alert".** A live stream reads every stock's open. A gap
   UP of 2-5% is a **SHORT** alert, a gap DOWN of 2-5% a **BUY** alert, at most
   3 alerts a day, the most liquid first. Each shows the open, the current

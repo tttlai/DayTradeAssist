@@ -93,6 +93,7 @@ OVERNIGHT_SHOCK_SPX = _get_float("OVERNIGHT_SHOCK_SPX", 0.015)  # S&P fell at le
 NEWS_ENABLED = _get_bool("NEWS_ENABLED", True)
 NEWS_TIME = os.getenv("NEWS_TIME", "23:45")  # the day's news, for the next session
 NEWS_MODEL = os.getenv("NEWS_MODEL", "claude-opus-5-5")
+NEWS_EVAL_AI = _get_bool("NEWS_EVAL_AI", True)  # a second call after the close to explain the day's big movers
 PENNY_ENABLED = _get_bool("PENNY_ENABLED", True)
 # Market-wide opening gap (Nifty ETF, which is how overnight US moves and
 # geopolitical shocks show up at the Indian open). Beyond this the gap fade has

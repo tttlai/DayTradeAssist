@@ -1278,13 +1278,40 @@ NEWS_EVAL_START = dtime(16, 40)  # NSE's file for the day is out at ~16:35 IST
 NEWS_EVAL_END = dtime(23, 0)
 
 
+def run_movers_check(today, history, picks):
+    """The day's biggest movers against what the report named; with
+    NEWS_EVAL_AI, one Claude call says why each moved and when that news came."""
+    key = today.isoformat()
+    movers = news.big_movers(history, key, nse_data.META)
+    if not movers:
+        return
+    headlines, explanations = {}, {}
+    if config.NEWS_EVAL_AI and config.ANTHROPIC_API_KEY:
+        try:
+            headlines = news.mover_headlines(movers, _news_since(today))
+            explanations = news.explain_movers(movers, headlines)
+        except Exception as e:
+            print(f"[news] explaining movers failed: {e.__class__.__name__}: {e}")
+    rows = news.assess_movers(movers, headlines, explanations, picks, key)
+    for r in rows:
+        store.append_record("news_movers.jsonl", r, key=("session", "symbol"))
+    notify.send_message(report.format_movers(rows, today.strftime("%a %d %b"), had_report=bool(picks)))
+
+
 def run_news_eval() -> bool:
-    """After the close, check how the stocks named for today's session did.
-    Returns True when finished (sent, or nothing to check); False to try again
-    shortly. Never raises."""
+    """After the close, check how the stocks named for today's session did,
+    then set them against the day's biggest movers. Returns True when finished;
+    False to try again shortly. Never raises."""
     try:
         today = timeutil.now_ist().date()
         key = today.isoformat()
+        try:
+            if nse_data.fetch_bhavcopy_for_date(today) is None:
+                return False  # today's file isn't out yet
+            history = nse_data.fetch_daily_history(None, days=2)
+        except nse_data.NSEUnavailable as e:
+            print(f"[news] eval: NSE unavailable ({e}); will retry")
+            return False
         picks = news.latest_picks(store.read_records("news_picks.jsonl"), key)
         if not picks:  # say so: silence looks like a broken check
             notify.send_message(
@@ -1293,13 +1320,6 @@ def run_news_eval() -> bool:
                 "09:00 also counts."
             )
         else:
-            try:
-                if nse_data.fetch_bhavcopy_for_date(today) is None:
-                    return False  # today's file isn't out yet
-                history = nse_data.fetch_daily_history(None, days=2)
-            except nse_data.NSEUnavailable as e:
-                print(f"[news] eval: NSE unavailable ({e}); will retry")
-                return False
             results, market = news.grade(picks, history, key)
             for r in results:
                 store.append_record("news_results.jsonl", r, key=("session", "symbol"))
@@ -1307,6 +1327,7 @@ def run_news_eval() -> bool:
                 results, market, today.strftime("%a %d %b"),
                 news.record_line(store.read_records("news_results.jsonl")),
             ))
+        run_movers_check(today, history, picks)
     except Exception as e:
         print(f"[news] eval raised {e.__class__.__name__}: {e}")
     state = load_full_state()

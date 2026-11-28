@@ -384,6 +384,49 @@ def format_news_eval(results, market, label: str, so_far: str) -> str:
     return "\n".join(lines)
 
 
+def format_movers(rows, label: str, had_report: bool) -> str:
+    """The day's biggest gainers and losers, marked with whether the news
+    report named them and when their news appeared."""
+    when = {"before report": "news out before the report", "before open": "news after the report, before the open",
+            "during day": "news during the day", "unclear": "timing unclear", "no news": ""}
+    lines = [f"*Big movers — {_plain(label)}*"]
+    for title, picked in (("Gainers", [r for r in rows if r["day"] > 0]), ("Losers", [r for r in rows if r["day"] < 0])):
+        if not picked:
+            continue
+        lines += ["", f"*{title}*"]
+        for r in picked:
+            mark = "✅" if r["right_way"] else ("❌" if r["right_way"] is False else ("🔸" if r["named"] else "▫️"))
+            line = f"{mark} {_plain(r['symbol'])} {r['day'] * 100:+.1f}% (opened {r['gap'] * 100:+.1f}%)"
+            detail = _plain(r["reason"])[:110]
+            note = when.get(r["timing"], "")
+            if note:
+                note += f", {r['released']} IST" if r["released"] else ""
+                detail += f" [{note}]"
+            if detail:
+                line += f": {detail}"
+            if len("\n".join(lines + [line])) > 3300:
+                break
+            lines.append(line)
+    named = [r for r in rows if r["named"]]
+    missed = [r for r in rows if not r["named"]]
+    lines.append("")
+    if had_report:
+        lines.append(f"The report named {len(named)} of these {len(rows)} ({sum(1 for r in named if r['right_way'])} the right way).")
+    else:
+        lines.append(f"No report was saved for this session, so none of these {len(rows)} was named.")
+    explained = [r for r in missed if r["timing"]]
+    if explained:
+        count = lambda key: sum(1 for r in explained if r["timing"] == key)
+        lines.append(
+            f"Of the {len(explained)} not named: {count('before report')} had news out before the report went out (it could have "
+            f"caught them), {count('before open')} between the report and the open, {count('during day')} during the day, "
+            f"{count('no news')} no news found, {count('unclear')} unclear."
+        )
+    lines += ["", "_✅ named, right way · ❌ named, wrong way · 🔸 named as mixed · ▫️ not named. Traded Rs 10 crore+ that day. "
+                  "Reasons are an AI reading of headlines and may be wrong._"]
+    return "\n".join(lines)
+
+
 def format_trade_paths(paths) -> str:
     """Observation-only look back at what each trade's price did after entry
     (src/tradepath.py). Informational: nothing here changes any decision."""

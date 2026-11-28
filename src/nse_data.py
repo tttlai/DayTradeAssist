@@ -56,6 +56,7 @@ HEADERS = {
     )
 }
 REQUEST_TIMEOUT = 20
+META: dict = {}  # {symbol: (company name, ISIN)} from whatever files have been read
 REQUEST_SLEEP = 0.3  # be polite to NSE's servers across a multi-day fetch
 
 
@@ -92,6 +93,7 @@ def fetch_bhavcopy_for_date(d: date) -> dict | None:
             for row in reader:
                 if row.get("Sgmt") != "CM" or row.get("SctySrs") != "EQ":
                     continue
+                META[row["TckrSymb"]] = (row.get("FinInstrmNm") or "", row.get("ISIN") or "")
                 try:
                     rows[row["TckrSymb"]] = [
                         row["TradDt"],
