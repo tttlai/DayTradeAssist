@@ -299,6 +299,15 @@ drops back, one that opens well below bounces. So:
   during the day, or none was found. The next report is shown the last five
   sessions' skipped stories and wrong-way calls as examples (whether that helps
   is untested; `/newseval` is how to tell). Saved to `news_movers.jsonl`.
+- **Key dates in News Watch.** The report opens with what matters for that
+  session (monthly F&O expiry, Nifty weekly and Sensex expiry, last session
+  before or first after a holiday, a central-bank decision) and what is coming
+  in the next week. Holidays come from NSE's holiday list and expiries from the
+  exchanges' derivative files, fetched once a day, so they follow changes. The
+  fetched holidays also stop the service running on closed days (before this,
+  only dates typed into `data/market_holidays.txt` did). RBI and US Fed dates
+  are the lines of `data/events.txt`: add your own there, and extend it when
+  new calendars are published (it currently runs to March 2027).
 - **From 09:15:30, "Gap Alert".** A live stream reads every stock's open. A gap
   UP of 2-5% is a **SHORT** alert, a gap DOWN of 2-5% a **BUY** alert, at most
   3 alerts a day, the most liquid first. Each shows the open, the current

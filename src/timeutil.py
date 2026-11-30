@@ -1,6 +1,7 @@
 """IST time helpers, used instead of datetime.now() everywhere so behavior
 doesn't depend on the host container's timezone (Railway runs UTC)."""
 import calendar
+import json
 import os
 from datetime import date, datetime, timedelta, timezone
 
@@ -25,10 +26,15 @@ def minutes_since_open(now: datetime | None = None) -> float | None:
 
 
 def market_holidays() -> set[date]:
-    """Weekday exchange closures: data/market_holidays.txt plus the
-    MARKET_HOLIDAYS env var (comma-separated ISO dates). Unparseable entries
-    are ignored rather than breaking the schedule."""
+    """Weekday exchange closures: NSE's own list as last fetched (see
+    src/calendar_dates.py), data/market_holidays.txt and the MARKET_HOLIDAYS
+    env var (comma-separated ISO dates). Unparseable entries are ignored rather
+    than breaking the schedule."""
     entries = []
+    try:
+        entries += list(json.loads((config.PERSIST_DIR / "calendar.json").read_text()).get("holidays", {}))
+    except (OSError, ValueError, AttributeError):
+        pass
     try:
         entries += config.MARKET_HOLIDAYS_FILE.read_text(encoding="utf-8").splitlines()
     except OSError:

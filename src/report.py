@@ -305,7 +305,18 @@ def format_overnight_watch(us: dict, ranked: dict, nifty: dict | None, label: st
     return "\n".join(lines)
 
 
-def format_news_report(events, headlines, label: str, since_label: str = "", session_label: str | None = None) -> str:
+def format_key_dates(today: list[str], coming: list[str]) -> list[str]:
+    """The report's key-dates block (no lines at all when there's nothing)."""
+    lines = []
+    if today:
+        lines += ["*📅 This session*"] + [f"• {_plain(x)}" for x in today]
+    if coming:
+        lines += ["*Coming up*"] + [f"• {_plain(x)}" for x in coming[:6]]
+    return lines + [""] if lines else []
+
+
+def format_news_report(events, headlines, label: str, since_label: str = "", session_label: str | None = None,
+                       dates: tuple[list[str], list[str]] | None = None) -> str:
     """The news note for the session `label`: each market-moving story with
     when it was released, the stocks it could affect and how far each already
     moved in the last session."""
@@ -316,6 +327,8 @@ def format_news_report(events, headlines, label: str, since_label: str = "", ses
     if since_label:
         lines.append(f"News released since {_plain(since_label)} IST")
     lines.append("")
+    if dates:
+        lines += format_key_dates(*dates)
     if not events:
         lines.append(f"Nothing in {len(headlines)} headlines looked likely to move particular stocks.")
         return "\n".join(lines)

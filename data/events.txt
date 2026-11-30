@@ -1,0 +1,15 @@
+# Dates to show in the News Watch report, one per line: YYYY-MM-DD description
+# Use the NSE session that can react to the event. Add your own lines; anything
+# after a # is ignored. Holidays and expiries are fetched automatically and
+# don't belong here.
+
+# RBI Monetary Policy Committee (decision on the last day). Source: RBI's
+# 2026-27 MPC calendar.
+2026-12-04 RBI policy decision (MPC meets 2-4 Dec)
+2027-02-05 RBI policy decision (MPC meets 3-5 Feb)
+
+# US Fed decisions land after the Indian close; these are the first NSE session
+# after each. Source: federalreserve.gov FOMC calendar (dates are tentative).
+2026-12-10 First session after the US Fed decision (8-9 Dec)
+2027-01-28 First session after the US Fed decision (26-27 Jan)
+2027-03-18 First session after the US Fed decision (16-17 Mar)

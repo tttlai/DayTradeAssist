@@ -8,3 +8,4 @@
 # Only dates confirmed against real data belong here; a wrong entry would skip
 # a genuine trading day.
 2026-10-20  # Dussehra -- confirmed: NSE published no bhavcopy for this Tuesday
+2026-12-25  # Christmas -- NSE's holiday list (also fetched daily; kept here in case that fails)

@@ -56,7 +56,7 @@ import json
 import time
 from datetime import datetime, time as dtime, timedelta, timezone
 
-from . import config, eval_agent, github_pr, health, news, notify, nse_data, overnight, penny, report, screener, store, stream, strategy, telegram_commands, timeutil, tradepath, tradesim
+from . import calendar_dates, config, eval_agent, github_pr, health, news, notify, nse_data, overnight, penny, report, screener, store, stream, strategy, telegram_commands, timeutil, tradepath, tradesim
 from .angel_api import AngelAPI
 from .screener import Candidate, build_watchlist
 
@@ -1242,6 +1242,7 @@ def build_news_report(session) -> str:
     return report.format_news_report(
         verified, headlines, label, since_label=since_label,
         session_label="the last NSE session" if market else None,
+        dates=calendar_dates.notes(session),
     )
 
 
@@ -1864,6 +1865,7 @@ def run_serve_loop():
     print(f"[serve] Starting persistent loop, checking every {LOOP_INTERVAL_SECONDS}s")
     print(f"[serve] Persistent data dir: {config.PERSIST_DIR}")
     while True:
+        calendar_dates.refresh_if_stale(timeutil.now_ist())  # holidays/expiries, once a day
         try:
             run_auto()
         except Exception as e:
