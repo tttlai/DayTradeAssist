@@ -11,10 +11,13 @@ be priced in.
 Headlines are third-party text: they are passed as data, the reply can only
 fill a fixed schema, and nothing in it triggers an action.
 """
+import csv
 import datetime as dt
 import html
+import io
 import json
 import re
+import time
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote_plus
@@ -40,6 +43,22 @@ FEEDS = (
 )
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 MAX_HEADLINES = 220
+MAX_FILINGS = 60  # exchange filings added on top of the media headlines
+SEARCH_PAUSE = 1.5  # seconds between news searches: Google refuses bursts (429)
+SEARCH_BACKOFF = 10
+ANNOUNCE_URL = "https://www.nseindia.com/api/corporate-announcements?index=equities&from_date={f}&to_date={t}"
+DEALS_URL = "https://nsearchives.nseindia.com/content/equities/{kind}.csv"
+NSE_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    "Accept": "application/json, */*", "Referer": "https://www.nseindia.com/",
+}
+_ROUTINE_FILING = re.compile(
+    r"trading window|analyst|newspaper|certificate|loss of|duplicate|shareholders meeting|esop|esos|"
+    r"allotment of securities|spurt in volume|clarification", re.IGNORECASE)
+_MATERIAL_FILING = (  # most market-moving first
+    re.compile(r"order|contract|acqui|joint venture|merger|demerger|approval|licen|fraud|penalty|raid|default", re.IGNORECASE),
+    re.compile(r"financial result|outcome of board|press release|credit rating|buy.?back|bonus|split|agreement|resign", re.IGNORECASE),
+)
 MAX_EVENTS = 6
 MAX_STOCKS = 8
 MAX_OUTPUT_TOKENS = 16000
@@ -140,7 +159,88 @@ def fetch_headlines(since: dt.datetime, limit: int = MAX_HEADLINES) -> list[dict
             if key and key not in seen:
                 seen.add(key)
                 out.append({"id": len(out) + 1, **feed[rank]})
+    material = []
+    for filing in fetch_filings(since):
+        level = next((n for n, pattern in enumerate(_MATERIAL_FILING) if pattern.search(filing["title"])), None)
+        if level is not None:
+            material.append((level, -filing["published"].timestamp(), filing))
+    for _, _, filing in sorted(material, key=lambda x: x[:2])[:MAX_FILINGS]:
+        out.append({"id": len(out) + 1, **filing})
     return out
+
+
+def fetch_filings(since: dt.datetime) -> list[dict]:
+    """NSE's company filings since `since` (routine ones left out), shaped like
+    headlines. They are first-hand and carry the symbol. Never raises."""
+    try:
+        url = ANNOUNCE_URL.format(f=since.astimezone(IST).strftime("%d-%m-%Y"), t=timeutil.now_ist().strftime("%d-%m-%Y"))
+        resp = requests.get(url, headers=NSE_HEADERS, timeout=45)
+        resp.raise_for_status()
+        rows = resp.json()
+    except Exception as e:
+        print(f"[news] NSE filings failed: {e.__class__.__name__}")
+        return []
+    out = []
+    for row in rows:
+        try:
+            published = dt.datetime.strptime(row["an_dt"], "%d-%b-%Y %H:%M:%S").replace(tzinfo=IST)
+            symbol, kind = row["symbol"], row.get("desc") or ""
+        except (KeyError, TypeError, ValueError):
+            continue
+        if published < since or _ROUTINE_FILING.search(kind):
+            continue
+        detail = " ".join((row.get("attchmntText") or "").split())
+        out.append({
+            "symbol": symbol, "source": "NSE filing", "published": published.astimezone(dt.timezone.utc),
+            "title": f"{row.get('sm_name') or symbol} ({symbol}): {kind}. {detail}"[:240],
+        })
+    return out
+
+
+def fetch_deals(day: dt.date) -> dict:
+    """{symbol: [{kind, side, client}]} from NSE's bulk and block deal files,
+    only if they are for `day` (they are published in the evening). Never raises."""
+    out = {}
+    for kind in ("bulk", "block"):
+        try:
+            resp = requests.get(DEALS_URL.format(kind=kind), headers=NSE_HEADERS, timeout=30)
+            resp.raise_for_status()
+            for row in csv.DictReader(io.StringIO(resp.text)):
+                if dt.datetime.strptime(row["Date"].strip(), "%d-%b-%Y").date() == day:
+                    out.setdefault(row["Symbol"].strip(), []).append(
+                        {"kind": kind, "side": row["Buy/Sell"].strip().upper(), "client": row["Client Name"].strip()})
+        except Exception as e:
+            print(f"[news] {kind} deals unavailable: {e.__class__.__name__}")
+    return out
+
+
+def trading_evidence(candles: list, deals: list) -> str:
+    """What the trading itself shows about a move, news or not: unusual volume,
+    a run-up before it, and who did bulk or block deals."""
+    parts = []
+    earlier = [c[5] for c in candles[-21:-1]]
+    if len(earlier) >= 5 and sum(earlier):
+        multiple = candles[-1][5] / (sum(earlier) / len(earlier))
+        parts.append(f"volume {multiple:.0f}x normal" if multiple >= 2 else f"volume {multiple:.1f}x normal")
+    if len(candles) >= 7 and candles[-7][4]:
+        before = candles[-2][4] / candles[-7][4] - 1
+        if 0.08 <= abs(before) <= 0.4:  # beyond that it's usually a split, not a run
+            parts.append(f"already {before * 100:+.0f}% in the 5 days before")
+    bulk = [d for d in deals if d["kind"] == "bulk"]
+    if bulk:
+        sides = {}
+        for d in bulk:
+            sides.setdefault(d["client"], set()).add(d["side"])
+        one_way = [(c, next(iter(s))) for c, s in sides.items() if len(s) == 1]
+        if len(one_way) * 2 <= len(sides):
+            parts.append(f"bulk deals by {len(sides)} firm{'s' if len(sides) > 1 else ''}, mostly buying and selling the same day")
+        else:
+            client, side = one_way[0]
+            others = f" and {len(one_way) - 1} more" if len(one_way) > 1 else ""
+            parts.append(f"bulk {'buy' if side == 'BUY' else 'sale'} by {client[:30].title()}{others}")
+    if any(d["kind"] == "block" for d in deals):
+        parts.append("block deal")
+    return ", ".join(parts)
 
 
 IST = dt.timezone(timeutil.IST_OFFSET)
@@ -346,26 +446,41 @@ def big_movers(history: dict, session: str, meta: dict, each: int = MOVERS_EACH)
     return [r for r in rows[:each] if r["day"] > 0] + [r for r in rows[::-1][:each] if r["day"] < 0]
 
 
-def mover_headlines(movers: list[dict], since: dt.datetime) -> dict:
-    """{symbol: [headline]} from a news search per mover, ids unique across
-    all of them: the search's most relevant hits (live-quote and job pages
-    dropped), listed earliest first. A failed search leaves that symbol empty."""
+def _search(query: str, days: int) -> list[dict]:
+    """One news search, retried once after a pause if Google is throttling."""
+    url = _GOOGLE.format(q=query, days=days)
+    resp = requests.get(url, headers=HEADERS, timeout=20)
+    if getattr(resp, "status_code", 200) == 429:
+        time.sleep(SEARCH_BACKOFF)
+        resp = requests.get(url, headers=HEADERS, timeout=20)
+    resp.raise_for_status()
+    return parse_feed(resp.content, "Google News")
+
+
+def mover_headlines(movers: list[dict], since: dt.datetime, failed: set | None = None) -> dict:
+    """{symbol: [headline]}: the company's NSE filings plus a news search per
+    mover (the search's most relevant hits; live-quote and job pages dropped),
+    earliest first, ids unique across all of them. Symbols whose search failed
+    go into `failed`, so that isn't mistaken for "no news"."""
     days = max(1, (dt.datetime.now(dt.timezone.utc) - since).days + 1)
-    out, next_id = {}, 1
+    filings = fetch_filings(since)
+    out, next_id, in_a_row = {}, 1, 0
     for m in movers:
         name = re.sub(r"\s+(LIMITED|LTD)\.?$", "", m["name"].strip(), flags=re.IGNORECASE)
         query = quote_plus(f'"{name}" (share OR shares OR stock OR company)')
-        try:
-            resp = requests.get(_GOOGLE.format(q=query, days=days), headers=HEADERS, timeout=20)
-            resp.raise_for_status()
-            items = [
-                i for i in parse_feed(resp.content, "Google News")
-                if i["published"] >= since and not _QUOTE_PAGE.search(i["title"])
-            ]
-        except Exception as e:
-            print(f"[news] search for {m['symbol']} failed: {e.__class__.__name__}")
-            items = []
-        items = sorted(items[:HEADLINES_PER_MOVER], key=lambda i: i["published"])
+        items = None
+        if in_a_row < 3:  # blocked three times running: stop knocking
+            try:
+                time.sleep(SEARCH_PAUSE)
+                items = [i for i in _search(query, days) if i["published"] >= since and not _QUOTE_PAGE.search(i["title"])]
+                in_a_row = 0
+            except Exception as e:
+                print(f"[news] search for {m['symbol']} failed: {e.__class__.__name__}")
+                in_a_row += 1
+        if items is None and failed is not None:
+            failed.add(m["symbol"])
+        own_filings = [f for f in filings if f["symbol"] == m["symbol"]][:4]
+        items = sorted(own_filings + (items or [])[:HEADLINES_PER_MOVER], key=lambda i: i["published"])
         out[m["symbol"]] = [{"id": next_id + n, **i} for n, i in enumerate(items)]
         next_id += len(items)
     return out
@@ -399,11 +514,15 @@ def miss_cause(timing: str | None, seen: bool, had_report: bool) -> str:
         return "no report"
     if timing == "before report":
         return "skipped" if seen else "not collected"
-    return {"before open": "after report", "during day": "during day", "no news": "no news", "unclear": "unclear"}.get(timing, "")
+    return {
+        "before open": "after report", "during day": "during day", "no news": "no news", "unclear": "unclear",
+        "not searched": "not searched",
+    }.get(timing, "")
 
 
 def assess_movers(movers: list[dict], headlines: dict, explanations: dict, picks: list[dict], session: str,
-                  report_titles: list[str] | None = None, report_at: str | None = None) -> list[dict]:
+                  report_titles: list[str] | None = None, report_at: str | None = None,
+                  failed: set | None = None) -> list[dict]:
     """Adds, per mover: whether the report named it (and the right way), the
     reason, when that news appeared relative to the report and the open, and
     for a miss why. report_titles/report_at describe the report sent for this
@@ -422,7 +541,7 @@ def assess_movers(movers: list[dict], headlines: dict, explanations: dict, picks
         if not info:
             timing = None
         elif h is None or info.get("kind") == "no clear news":
-            timing = "no news"
+            timing = "not searched" if m["symbol"] in (failed or ()) else "no news"
         elif info.get("recap"):
             timing = "unclear"
         elif sent_time and h["published"] <= sent_time:

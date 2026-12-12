@@ -403,7 +403,8 @@ def format_movers(rows, label: str, had_report: bool) -> str:
     why_missed = {
         "skipped": "it read this news but didn't pick it", "not collected": "the news wasn't in its sources",
         "after report": "news came after the report", "during day": "news came during the day",
-        "no news": "no news found", "unclear": "can't tell when the news came",
+        "no news": "no public news found", "unclear": "can't tell when the news came",
+        "not searched": "the news search was blocked",
     }
     lines = [f"*Big movers — {_plain(label)}*"]
     for title, picked in (("Gainers", [r for r in rows if r["day"] > 0]), ("Losers", [r for r in rows if r["day"] < 0])):
@@ -413,14 +414,16 @@ def format_movers(rows, label: str, had_report: bool) -> str:
         for r in picked:
             mark = "✅" if r["right_way"] else ("❌" if r["right_way"] is False else ("🔸" if r["named"] else "▫️"))
             line = f"{mark} {_plain(r['symbol'])} {r['day'] * 100:+.1f}% (opened {r['gap'] * 100:+.1f}%)"
-            if r["reason"] and r["timing"] != "no news":
+            if r["reason"] and r["timing"] not in ("no news", "not searched"):
                 line += f": {_plain(r['reason'])[:100]}"
-            released = f", {r['released']} IST" if r["released"] and r["timing"] not in (None, "no news", "unclear") else ""
+            released = f", {r['released']} IST" if r["released"] and r["timing"] not in (None, "no news", "unclear", "not searched") else ""
             if r.get("miss") in why_missed:
                 line += f" [missed: {why_missed[r['miss']]}{released}]"
             elif released:
                 line += f" [news {r['released']} IST]"
-            if len("\n".join(lines + [line])) > 3300:
+            if r.get("evidence"):
+                line += f"\n    📊 {_plain(r['evidence'])[:140]}"
+            if len("\n".join(lines + [line])) > 3500:
                 break
             lines.append(line)
     named = [r for r in rows if r["named"]]

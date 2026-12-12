@@ -1281,7 +1281,7 @@ def run_news(session):
     _save_news_state({**state, "sent_for": key})
 
 
-NEWS_EVAL_START = dtime(16, 40)  # NSE's file for the day is out at ~16:35 IST
+NEWS_EVAL_START = dtime(18, 45)  # prices are out ~16:35 IST; bulk/block deals later in the evening
 NEWS_EVAL_END = dtime(23, 0)
 
 
@@ -1292,10 +1292,10 @@ def run_movers_check(today, history, picks):
     movers = news.big_movers(history, key, nse_data.META)
     if not movers:
         return
-    headlines, explanations = {}, {}
+    headlines, explanations, failed = {}, {}, set()
     if config.NEWS_EVAL_AI and config.ANTHROPIC_API_KEY:
         try:
-            headlines = news.mover_headlines(movers, _news_since(today))
+            headlines = news.mover_headlines(movers, _news_since(today), failed)
             explanations = news.explain_movers(movers, headlines)
         except Exception as e:
             print(f"[news] explaining movers failed: {e.__class__.__name__}: {e}")
@@ -1306,8 +1306,11 @@ def run_movers_check(today, history, picks):
     rows = news.assess_movers(
         movers, headlines, explanations, picks, key,
         report_titles=[t for r in sent for t in r["titles"]] if sent else None,
-        report_at=max((r["sent_at"] for r in sent), default=None),
+        report_at=max((r["sent_at"] for r in sent), default=None), failed=failed,
     )
+    deals = news.fetch_deals(today)
+    for r in rows:
+        r["evidence"] = news.trading_evidence(history[r["symbol"]], deals.get(r["symbol"], []))
     for r in rows:
         store.append_record("news_movers.jsonl", r, key=("session", "symbol"))
     notify.send_message(report.format_movers(rows, today.strftime("%a %d %b"), had_report=bool(sent or picks)))
@@ -1323,7 +1326,7 @@ def run_news_eval() -> bool:
         try:
             if nse_data.fetch_bhavcopy_for_date(today) is None:
                 return False  # today's file isn't out yet
-            history = nse_data.fetch_daily_history(None, days=2)
+            history = nse_data.fetch_daily_history(None, days=22)  # a month, for normal volume
         except nse_data.NSEUnavailable as e:
             print(f"[news] eval: NSE unavailable ({e}); will retry")
             return False

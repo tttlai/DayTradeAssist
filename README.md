@@ -296,7 +296,12 @@ drops back, one that opens well below bounces. So:
   out before the report, before the open, or only during the day. Each miss
   says why: the report read the news and didn't pick it, the news wasn't in its
   sources (its headlines are saved to check this), it came after the report or
-  during the day, or none was found. The next report is shown the last five
+  during the day, none was found, or the search was blocked. News comes from
+  NSE's company filings (also added to the nightly report's headlines) and a
+  paced news search per mover. Each mover also shows what the trading says,
+  which is often the only clue for small caps: volume against normal, a run-up
+  in the days before, and bulk or block deals. The check runs from 18:45 so
+  the day's deal files are out. The next report is shown the last five
   sessions' skipped stories and wrong-way calls as examples (whether that helps
   is untested; `/newseval` is how to tell). Saved to `news_movers.jsonl`.
 - **Key dates in News Watch.** The report opens with what matters for that
