@@ -347,13 +347,18 @@ def format_news_report(events, headlines, label: str, since_label: str = "", ses
             f"{arrows.get(e.get('direction'), '')}, {_plain(e.get('strength', ''))} impact, {_plain(e.get('sector', ''))}",
             _plain(e.get("why", "")),
         ]
-        for s in e["stocks"]:
+        for s in e["stocks"][:8]:
             move = ""
             if s.get("close") is not None:
                 move = f" ₹{s['close']:g}"
                 if s.get("change") is not None:
                     move += f" ({s['change'] * 100:+.1f}% last session{', big move already' if abs(s['change']) >= 0.05 else ''})"
             block.append(f"• {_plain(s['symbol'])}{move}: {_plain(s.get('link', ''))}")
+        if e["stocks"][8:]:  # a broad story: the rest by name only, to keep room for other stories
+            block.append("Also affected: " + ", ".join(
+                _plain(s["symbol"]) + (f" {s['change'] * 100:+.1f}%" if s.get("change") is not None else "")
+                for s in e["stocks"][8:]
+            ))
         block.append("")
         if len("\n".join(lines + block + footer)) > 3900:
             break

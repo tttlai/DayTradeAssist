@@ -269,7 +269,10 @@ drops back, one that opens well below bounces. So:
   a holiday), everything since the last session's close is used and Sunday
   night sends Monday's report. Each story shows when it was released (IST) and
   by whom. Headlines are collected from free RSS feeds (Google News, Economic Times, Mint,
-  Business Standard, BusinessLine). One Claude call picks at most 6 stories
+  Business Standard, BusinessLine), including a search for proposed and draft rules,
+  plus up to 120 of NSE's company filings (a repeated filing counts once). A broad story
+  such as a trade deal may name up to 15 stocks; past 8 they are listed by name only.
+  One Claude call picks at most 6 stories
   that could move specific stocks, such as a sector output estimate or a
   government ban, and names the affected NSE symbols with a direction and why.
   Tickers NSE didn't trade are dropped, and each stock shows its last close and
